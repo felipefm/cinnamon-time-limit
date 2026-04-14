@@ -41,6 +41,7 @@ Cole o código abaixo (lembre-se de alterar a variável `USUARIO` para o nome co
 # COLOQUE AQUI O NOME DO USUÁRIO QUE SERÁ CONTROLADO
 USUARIO="nome_do_usuario"
 ARQUIVO="/etc/saldo_${USUARIO}.txt"
+UID_USUARIO=$(id -u "$USUARIO")
 
 # Verifica se o arquivo existe, se não, cria com 0
 if [ ! -f "$ARQUIVO" ]; then
@@ -50,24 +51,39 @@ fi
 while true; do
     SALDO=$(cat $ARQUIVO)
     
-    # 1. Verifica se o usuário tem alguma sessão ativa
+    # CENA 1: Acabou a ficha (Saldo Zero)
+    if [ "$SALDO" -le 0 ]; then
+        if loginctl list-sessions | grep -wq "$USUARIO"; then
+            pkill -KILL -u "$USUARIO"
+        fi
+        sleep 5
+        continue
+    fi
+
+    # CENA 2: Tem ficha!
     if loginctl list-sessions | grep -wq "$USUARIO"; then
-        
-        # 2. Verifica se a tela de bloqueio do Cinnamon NÃO ESTÁ rodando
         if ! pgrep -u "$USUARIO" -f "cinnamon-screensaver" > /dev/null; then
             
-            # Tela destravada! Cobra o tempo.
-            if [ "$SALDO" -gt 0 ]; then
-                SALDO=$((SALDO - 1))
-                echo "$SALDO" > $ARQUIVO
-            else
-                # Fim do tempo! Encerrando a sessão
+            # 1º PASSO: Subtrai o minuto atual primeiro
+            SALDO=$((SALDO - 1))
+            
+            # 2º PASSO: Verifica alarmes de tela
+            if [ "$SALDO" -eq 5 ]; then
+                sudo -u "$USUARIO" DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${UID_USUARIO}/bus" notify-send -u critical -i clock "Lan House" "Atenção! Faltam apenas 5 MINUTOS."
+            elif [ "$SALDO" -eq 1 ]; then
+                sudo -u "$USUARIO" DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${UID_USUARIO}/bus" notify-send -u critical -i error "O tempo acabou!" "O sistema será bloqueado em 60 segundos. SALVE SEU TRABALHO OU JOGO AGORA!"
+            fi
+            
+            # 3º PASSO: Salva no arquivo
+            echo "$SALDO" > $ARQUIVO
+            
+            # 4º PASSO: Derruba na hora se zerar
+            if [ "$SALDO" -le 0 ]; then
                 pkill -KILL -u "$USUARIO"
             fi
         fi
     fi
     
-    # Pausa de 60 segundos
     sleep 60
 done
 ```
